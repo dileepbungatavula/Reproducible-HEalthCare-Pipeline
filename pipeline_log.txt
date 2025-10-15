@@ -1,0 +1,4 @@
+2025-10-15 17:16:23.372975 - Rows: 3000 - Unique patients: 953
+2025-10-15 17:18:31.6183 - Rows: 3000 - Unique patients: 953
+2025-10-15 17:39:21.886249 - Rows: 3000 - Unique patients: 953
+2025-10-15 18:11:23.791615 - Rows: 3000 - Unique patients: 953

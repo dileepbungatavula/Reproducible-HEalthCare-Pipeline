@@ -1,0 +1,122 @@
+---
+title: "CAUSALab Practice Project"
+author: "Dileep Kumar Bungatavula"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(dplyr)
+library(lubridate)
+```
+
+## 🗂 Step 1: Generate Synthetic Data
+```{r}
+set.seed(101)
+
+patients <- data.frame(
+  patient_id = 1:1000,
+  birth_date = sample(seq(as.Date('1940/01/01'), as.Date('1995/12/31'), by="day"), 1000),
+  sex = sample(c("M", "F"), 1000, replace = TRUE)
+)
+
+claims <- data.frame(
+  claim_id = 1:3000,
+  patient_id = sample(1:1000, 3000, replace = TRUE),
+  admit_date = sample(seq(as.Date('2019/01/01'), as.Date('2024/12/31'), by="day"), 3000, replace = TRUE),
+  diagnosis = sample(c("Hypertension","Diabetes","Heart Failure","Asthma","COPD"), 3000, replace = TRUE),
+  cost = round(runif(3000, 100, 10000), 2)
+)
+
+head(claims)
+```
+
+## 🧮 Step 2: Integrate & Clean Data
+```{r}
+analytic <- claims %>%
+  left_join(patients, by = "patient_id") %>%
+  mutate(age = floor(as.numeric(difftime(admit_date, birth_date, units="days")) / 365),
+         diagnosis = toupper(trimws(diagnosis)),
+         cost = ifelse(cost < 0 | is.na(cost), median(cost, na.rm = TRUE), cost)) %>%
+  filter(!is.na(patient_id)) %>%
+  select(patient_id, claim_id, admit_date, diagnosis, sex, age, cost)
+
+head(analytic)
+```
+
+
+## 📊 Step 3: Summary Statistics
+```{r}
+summary_table <- analytic %>%
+  group_by(diagnosis) %>%
+  summarise(
+    total_patients = n_distinct(patient_id),
+    mean_age = round(mean(age, na.rm = TRUE), 1),
+    mean_cost = round(mean(cost, na.rm = TRUE), 2)
+  )
+
+summary_table
+```
+
+
+## 🧾 Step 4: Logging Example
+```{r}
+log_entry <- paste(Sys.time(), "- Rows:", nrow(analytic), 
+                   "- Unique patients:", n_distinct(analytic$patient_id))
+write(log_entry, file="pipeline_log.txt", append=TRUE)
+```
+
+
+## ✅ Step 5: Save Outputs
+```{r}
+write.csv(analytic, "analytic_dataset.csv", row.names = FALSE)
+write.csv(summary_table, "diagnosis_summary.csv", row.names = FALSE)
+```
+
+
+## 🧩 Step 6: SQL Integration (SQLite Database)
+```{r}
+# Load SQLite library
+library(RSQLite)
+
+# 1. Connect to a local SQLite database (creates file if it doesn't exist)
+con <- dbConnect(SQLite(), "healthcare.db")
+
+# 2. Write your R data frames to SQL tables
+dbWriteTable(con, "patients", patients, overwrite = TRUE)
+dbWriteTable(con, "claims", claims, overwrite = TRUE)
+
+# 3. Run SQL query to join and summarize data
+query <- "
+SELECT c.diagnosis,
+       COUNT(DISTINCT c.patient_id) AS total_patients,
+       ROUND(AVG((julianday(c.admit_date) - julianday(p.birth_date))/365),1) AS mean_age,
+       ROUND(AVG(c.cost),2) AS mean_cost
+FROM claims c
+JOIN patients p ON c.patient_id = p.patient_id
+GROUP BY c.diagnosis
+"
+
+sql_summary <- dbGetQuery(con, query)
+sql_summary
+
+# 4. Close the database connection
+dbDisconnect(con)
+```
+
+## 📊 Step 7: Visualization of SQL Summary
+```{r}
+# Install ggplot2 if not already installed
+if(!require(ggplot2)) install.packages("ggplot2")
+
+library(ggplot2)
+
+ggplot(sql_summary, aes(x = diagnosis, y = mean_cost)) +
+  geom_col(fill = "steelblue") +
+  labs(title = "Average Cost per Diagnosis",
+       x = "Diagnosis",
+       y = "Mean Cost ($)") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1))
+```
